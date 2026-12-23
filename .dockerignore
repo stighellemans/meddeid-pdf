@@ -1,0 +1,10 @@
+*
+!package*.json
+!LICENSE
+!NOTICE
+!src/
+!src/**
+!index.html
+!config/label-shortcuts.json
+!contracts/taxonomy.json
+!vite.config.js

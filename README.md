@@ -1,0 +1,113 @@
+# MedDeID PDF
+
+`@meddeid/pdf-viewer` is the shared Dutch-language PDF viewer for the
+MedDeID suite. The standalone JavaScript page, the PDF entry in Annotate
+and the Blazor host in meddeid-dotnet use the same ES module, stylesheet,
+Web Worker and MuPDF WASM binary. No other suite checkout is needed to
+build or test this repository.
+
+## How it works
+
+The PDF engine runs in a disposable browser worker. Each source page is
+rendered with MuPDF at up to 180 dpi, capped at 4096 pixels per side. Character
+positions and the UTF-16 detection string come from the same structured text
+walk. The viewer stores coordinates in those raster pixels, so zoom never
+changes the mask. Drawing across a letter includes its extracted character
+bounds. PDF glyph bounds and extracted text can differ from visible ink.
+Inspect images, handwriting, codes, headers and margins yourself.
+
+Export consumes only reviewed PNG images and page sizes. It creates a new,
+non-searchable document, with no transfer of original PDF objects, metadata,
+signatures, forms, attachments or OCR layers. Anything visible outside a mask
+remains visible in that new file. This is a review tool, not a guarantee of
+anonymity. Use synthetic fixtures for development and validate locally before
+clinical use.
+
+## Run or embed
+
+Use Node 22 or later. Run `npm ci` and `npm run dev`, then open the local
+address printed by Vite. The standalone screen starts with two synthetic pages,
+including a simulated scan. Open or drop a PDF to replace the example. There
+is no upload, session recovery, OCR or automatic detection by default.
+Closing the file or reloading discards the session. Use an approved download
+location and a browser without data-collecting extensions for sensitive work.
+
+- **Tekst** selects a word on click, or a range by dragging. **Vak** draws
+  a box. Move it or drag a corner. Select a mark to edit its label or delete it.
+  The panel lists the current page. Search marks all text-layer hits throughout
+  the document. Check every page even after a successful search or detection.
+- Press the same keys as in Annotate to change a selected mark or choose
+  the type for the next mark when nothing is selected. **Esc** clears selection.
+  For example, **N** then **Z** labels a caregiver name. A category keeps a
+  compatible subtype or selects its first valid subtype. Expand **Sneltoetsen**
+  for clickable keys. The bindings come from `config/label-shortcuts.json`.
+- **Afschermen** opens the per-type settings. All 15 types start enabled.
+  Unchecked types keep their editable annotations with dashed outlines, but
+  their marks are skipped when painting the result. Enabled overlapping marks
+  still take precedence. This applies to manual marks, search and suggestions
+  across all pages. The choice lasts for the current tab until reload, including
+  subsequent files. It does not configure detection or change transmitted text.
+  Applying a change discards the reviewed images of affected pages.
+- **Resultaat** displays the actual flattened pixels. Confirm each page.
+  Changing any mark invalidates review on all affected pages. Download requires
+  a complete review and at least one enabled mark. Very large documents may exhaust
+  browser memory since the reviewed images stay in memory until closing.
+
+## Build and test
+
+```sh
+npm ci
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
+
+The browser test starts a temporary preview, checks synthetic documents,
+and exercises a stub detection endpoint. To run the document checks on a
+local host integration, set `PDF_VIEWER_URL` to its full page URL, including
+the trailing slash. Use a test instance without a configured detector.
+
+`npm pack` rebuilds and creates the local npm archive. Keep the whole
+`dist/` directory together, including notices, worker and WASM. Serve it
+over loopback HTTP or HTTPS with the correct JS and WASM MIME types.
+`viewer.json` identifies the package, preview version and host API version.
+
+## JavaScript and Blazor integration
+
+Serve `dist/index.html` for the standalone app or copy the build under
+`/viewer/` and mount it once on a dedicated page. Only the standalone
+entry point mounts automatically. The application fills the viewport.
+
+```html
+<link rel="stylesheet" href="/viewer/viewer.css">
+<div id="review"></div>
+<script type="module">
+  import { mount } from '/viewer/viewer.js';
+  const dispose = mount(document.getElementById('review'));
+  // Call dispose() when removing this view.
+</script>
+```
+
+`mount(container, detector)` returns a teardown function. Omit the detector
+for local-only review. A host may supply `{ destination, detect(text) }` where
+`detect` resolves to `{ spans: [{ start, length, label }], warnings: 0 }` with
+UTF-16 offsets, canonical MedDeID labels and a warning count.
+
+For the standalone build only, an operator can add
+`data-meddeid="/approved/deidentify"` to the `pdf-viewer` element in the
+served HTML. This requires a trusted same-origin reverse proxy to a MedDeID
+nl-BE service. Secure the proxy, keep credentials server-side and disable
+body logging. After explicit confirmation the viewer sends the **original
+text of the current page**, including marked content, for suggestions.
+No PDF bytes, filename, images or drawn boxes are sent. Inspect, relabel or
+delete suggestions before confirming the result.
+
+
+## Maintaining the suite contracts
+
+The committed `contracts/taxonomy.json` is generated by meddeid-core.
+`config/label-shortcuts.json` mirrors the default bindings of meddeid-annotate.
+Keep these snapshots synchronized when updating the suite. They allow this
+repository to build independently of both applications. See `NOTICE` for
+source attribution and `LICENSE` for the AGPL-3.0-only terms.
