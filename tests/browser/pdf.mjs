@@ -212,6 +212,24 @@ try {
   await click('Markeer alle');
   await page.locator('.mask').waitFor();
   assert.ok(await button('Download PDF').isDisabled());
+  const screenshot = await page.locator('canvas').screenshot();
+  page.once('dialog', d => d.accept());
+  await input.setInputFiles({ name:'synthetic.dat', mimeType:'application/octet-stream', buffer:screenshot });
+  await page.getByText('PNG', { exact:true }).waitFor();
+  assert.ok(await button('Tekst').isDisabled());
+  assert.equal(await page.getByLabel('Zoekterm').count(), 0);
+  await draw(.015,.02,.4,.3);
+  await page.locator('.mask.selected').waitFor();
+  await click('Resultaat');
+  await click('Pagina 1 gecontroleerd');
+  await page.locator('.done').waitFor();
+  assert.ok(await button('Download PDF').isEnabled());
+  const pendingScan = page.waitForEvent('download');
+  await click('Download PDF');
+  const scan = open(await readFile(await (await pendingScan).path()));
+  assert.equal(scan.countPages(), 1);
+  assert.equal(readPage(scan, 0).text, '');
+  scan.destroy();
   assert.deepEqual(errors, []);
   if (server) {
     assert.deepEqual(sent, []);

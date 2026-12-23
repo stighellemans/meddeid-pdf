@@ -5,7 +5,7 @@ export const textFormats = {
   json: 'JSON', ndjson: 'JSONL', jsonl: 'JSONL', hl7: 'HL7', oru: 'HL7', adt: 'HL7',
   fhir: 'Tekst', er7: 'HL7', mllp: 'HL7', hl7v2: 'HL7',
 };
-export const binaryFormats = { pdf: 'PDF' };
+export const binaryFormats = { pdf:'PDF', png:'PNG', jpg:'JPEG', jpeg:'JPEG', tif:'TIFF', tiff:'TIFF' };
 export const accepted = [...Object.keys(binaryFormats), ...Object.keys(textFormats)].map(ext => '.' + ext).join(',');
 export const maxBytes = 64 * 1024 * 1024;
 export const maxChars = 600000;
@@ -19,6 +19,9 @@ const messages = {
   encoding: 'De tekencodering is ongeldig of onbekend. Sla de tekst op als UTF-8.',
   invalid: 'De inhoud komt niet overeen met het bestandsformaat.',
   pdf: 'Kies een leesbare PDF zonder wachtwoord.',
+  image: 'Deze scan is beschadigd of wordt niet ondersteund.',
+  pixels: 'Deze scan is te groot. Gebruik maximaal 40 megapixels per pagina.',
+  animation: 'Open een stilstaande PNG of gebruik een TIFF voor meerdere pagina’s.',
   timeout: 'Het openen duurde te lang. Probeer een kleiner document.',
   failed: 'Het bestand kon niet worden gelezen.',
 };
@@ -37,7 +40,7 @@ export function checkSize(size) {
 
 function decode(bytes, knownText) {
   if (bytes.length > maxChars * 4 + 3) throw new InputError('length');
-  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 512));
+  const head = String.fromCharCode(...bytes.subarray(0, 512));
   const utf16 = head.startsWith('\xff\xfe') ? 'utf-16le' : head.startsWith('\xfe\xff') ? 'utf-16be' : '';
   const utf8 = head.startsWith('\xef\xbb\xbf');
   // Also recognize XML and primarily Latin text encoded as UTF-16 without a BOM.
@@ -73,8 +76,19 @@ function decode(bytes, knownText) {
 export function identifyInput(bytes, extension = '') {
   checkSize(bytes.length);
   const ext = extension.toLowerCase();
-  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
+  const head = String.fromCharCode(...bytes.subarray(0, 1024));
   if (/^[\s\x00]*(?:\xef\xbb\xbf)?%PDF-/.test(head)) return { format: 'PDF', mime: 'application/pdf' };
+  if (head.startsWith('\x89PNG\r\n\x1a\n')) {
+    const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let i=8; i+12<=bytes.length; i+=12+data.getUint32(i)) {
+      const type = data.getUint32(i+4);
+      if (type === 0x6163544c) throw new InputError('animation'); // acTL
+      if (type === 0x49444154) break; // IDAT
+    }
+    return { format:'PNG', mime:'image/png' };
+  }
+  if (head.startsWith('\xff\xd8\xff')) return { format:'JPEG', mime:'image/jpeg' };
+  if (/^(II\x2a\x00|MM\x00\x2a)/.test(head)) return { format:'TIFF', mime:'image/tiff' };
   if (Object.hasOwn(binaryFormats, ext)) throw new InputError('invalid');
   if (/^(?:PK\x03\x04|MZ.{0,2}\x00|\xd0\xcf\x11\xe0|GIF8[79]a|RIFF.{4}WEBP|\{\\rtf)/s.test(head)) throw new InputError('binary');
   const known = Object.hasOwn(textFormats, ext);

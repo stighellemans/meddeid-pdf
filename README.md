@@ -17,6 +17,10 @@ or sent to the detector. Clear the clipboard separately after pasting.
   and HL7 messages use a fixed A4 source view. XML markup, attributes, comments
   and literal escapes are visible. Documents never supply executable HTML,
   styles or network resources. There is no schema validation or entity expansion.
+- JPEG, still PNG and TIFF scans use MuPDF. Drop a file or paste an image.
+  Review each TIFF page separately. Use **Vak** to mask pixels manually.
+  Scans have no text layer, search or automatic detection. The viewer checks
+  for at most 40 megapixels per scan page before rasterizing it.
 - Source text supports UTF-8, UTF-16 (BOM or recognizable Latin byte pattern)
   and Windows-1252, including Latin-1 XML declarations. Verify legacy characters.
   Text is drawn left to right, one grapheme per cell or pair of cells. Check

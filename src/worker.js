@@ -8,13 +8,13 @@ const actions = {
     const { format, mime, text, encoding } = identifyInput(bytes, extension);
     if (mime) {
       try {
-        const source = open(bytes);
+        const source = open(bytes, mime);
         doc = {
           countPages: () => source.countPages(),
           page: index => readPage(source, index),
           search: query => findAll(source, query),
         };
-      } catch { throw new InputError('pdf'); }
+      } catch { throw new InputError(format === 'PDF' ? 'pdf' : 'image'); }
     } else {
       doc = textDocument(text, format);
     }

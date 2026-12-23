@@ -1,22 +1,42 @@
 import mupdf from 'mupdf';
 import { PDFDocument } from 'pdf-lib';
 import { search } from './geometry.js';
+import { InputError } from './input.js';
 
 // Do not forward parser diagnostics (which can include source strings).
 mupdf.setLog(() => {});
 
-export function open(bytes) {
-  const doc = mupdf.Document.openDocument(bytes, 'application/pdf');
-  if (!doc.isPDF() || doc.needsPassword() || !doc.countPages()) {
+export function open(bytes, mime = 'application/pdf') {
+  const doc = mupdf.Document.openDocument(bytes, mime);
+  const valid = mime === 'application/pdf' ? doc.isPDF() :
+    doc.getMetaData('format') === (mime === 'image/tiff' ? 'TIFF' : 'Image');
+  if (!valid || doc.needsPassword() || !doc.countPages()) {
     doc.destroy();
     throw Error('Unreadable document');
   }
   return doc;
 }
 
+function checkScan(page) {
+  const data = page.toStructuredText('preserve-images');
+  let pixels = 0;
+  try {
+    data.walk({
+      onImageBlock(_bounds, _matrix, image) {
+        pixels += image.getWidth() * image.getHeight();
+        image.destroy();
+      },
+    });
+  } finally { data.destroy(); }
+  if (!pixels) throw new InputError('image');
+  if (pixels > 40000000) throw new InputError('pixels');
+}
+
 export function readPage(doc, index, render = true) {
   const page = doc.loadPage(index);
   try {
+    const scan = !doc.isPDF();
+    if (scan) checkScan(page);
     const [x, y, right, bottom] = page.getBounds();
     const w = right - x, h = bottom - y;
     if (!(w > 0 && h > 0 && w <= 14400 && h <= 14400)) throw Error('Page size');
@@ -24,7 +44,7 @@ export function readPage(doc, index, render = true) {
     const matrix = [scale, 0, 0, scale, -x * scale, -y * scale];
     const info = {
       w, h, width: Math.ceil(w * scale), height: Math.ceil(h * scale),
-      text: '', glyphs: [],
+      text: '', glyphs: [], scan,
     };
     if (render) {
       const pixels = page.toPixmap(matrix, mupdf.ColorSpace.DeviceRGB, false, true);
@@ -35,6 +55,7 @@ export function readPage(doc, index, render = true) {
       } finally { pixels.destroy(); }
     }
 
+    if (scan) return info;
     // Build the exact UTF-16 string consumed by the .NET client and the UI.
     const data = page.toStructuredText('ignore-actualtext,accurate-bboxes');
     let line = 0;

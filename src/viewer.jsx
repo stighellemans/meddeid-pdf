@@ -254,6 +254,10 @@ export function PdfViewer({ detector }) {
           /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
       const value = e.clipboardData?.getData('text/plain');
       if (value) { e.preventDefault(); setPaste(value); }
+      else if (e.clipboardData?.files.length === 1) {
+        e.preventDefault();
+        openFile(e.clipboardData.files[0]);
+      }
     }
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
@@ -264,7 +268,7 @@ export function PdfViewer({ detector }) {
     scroller.current.querySelector('[data-mark="' + m.id + '"]')?.scrollIntoView({ block: 'center', inline: 'nearest' });
   }
   const nextOpen = reviews.findIndex(r => !r);
-  const formats = 'PDF, XML, TXT, KMEHR, CDA, FHIR, HL7, JSON, CSV, HTML en Markdown';
+  const formats = 'PDF, XML, TXT, KMEHR, CDA, FHIR, HL7, JSON, CSV, HTML, Markdown, PNG, JPEG en TIFF';
   return <main className="viewer" onDragOver={e => e.preventDefault()} onDrop={e => {
     if (e.target.tagName === 'TEXTAREA') return;
     e.preventDefault();
@@ -383,12 +387,12 @@ export function PdfViewer({ detector }) {
               <LabelPicker label={activeLabel} onChange={chooseLabel}
                 selection={selectedIndex+1} clear={() => select(null)} />
               {!enabled.has(activeLabel) && <small className="excluded-type">Dit type wordt niet afgeschermd.</small>}
-              <form onSubmit={find}>
+              {!page.scan && <form onSubmit={find}>
                 <Search /><input aria-label="Zoekterm" type="text" autoComplete="off" spellCheck={false} maxLength={512} value={query}
                   onChange={e => setQuery(e.target.value)} placeholder="Zoek op alle pagina’s" />
                 <button disabled={!query.trim()} title="Alle treffers markeren">Markeer alle</button>
-              </form>
-              {detector && <button className="detect" disabled={!text} onClick={detect}><ScanLine /> Voorstellen via MedDeID</button>}
+              </form>}
+              {detector && !page.scan && <button className="detect" disabled={!text} onClick={detect}><ScanLine /> Voorstellen via MedDeID</button>}
               <div className="listTitle"><strong>Op deze pagina</strong><span>{visible.length}</span></div>
               {!visible.length && <p>Nog geen markeringen.</p>}
               {visible.map((m,i) => <div key={m.id} className={'item' + (selected === m.id ? ' active' : '')}>
