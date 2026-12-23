@@ -40,8 +40,9 @@ export function selection(page, origin, end) {
   if (a > b) [a, b] = [b, a];
   const { glyphs, text } = page;
   if (a === b) {
-    while (a > 0 && !/\s/u.test(text.slice(glyphs[a - 1].start, glyphs[a].start + 1))) a--;
-    while (b + 1 < glyphs.length && !/\s/u.test(text.slice(glyphs[b].start, glyphs[b + 1].end))) b++;
+    const boundary = page.source ? /[\s<>=:"'|^,;{}\[\]\/]/u : /\s/u;
+    while (a > 0 && !boundary.test(text.slice(glyphs[a - 1].start, glyphs[a].end))) a--;
+    while (b + 1 < glyphs.length && !boundary.test(text.slice(glyphs[b].start, glyphs[b + 1].end))) b++;
   }
   return glyphRects(page, glyphs.slice(a, b + 1));
 }
@@ -55,12 +56,19 @@ export function spanRects(page, { start, length }) {
   return glyphRects(page, hits);
 }
 
-export function search(page, query) {
+export function* spans(text, query) {
   const pattern = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/gu, '\\s+');
-  if (!pattern) return [];
+  if (!pattern) return;
+  for (const match of text.matchAll(new RegExp(pattern, 'giu'))) {
+    yield { start: match.index, length: match[0].length };
+  }
+}
+
+export function search(page, query) {
   const matches = [];
-  for (const match of page.text.matchAll(new RegExp(pattern, 'giu'))) {
-    matches.push(spanRects(page, { start: match.index, length: match[0].length }));
+  for (const span of spans(page.text, query)) {
+    if (matches.length >= 2000) throw Error('Too many matches');
+    matches.push(spanRects(page, span));
   }
   return matches;
 }

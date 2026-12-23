@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowRight, Check, ChevronLeft, ChevronRight, CircleCheck, Download, Eye, FilePlus2,
+  ArrowRight, Check, ChevronLeft, ChevronRight, CircleCheck, ClipboardPaste, Download, Eye, FilePlus2,
   FileText, FolderOpen, LockKeyhole, Minus, Plus, Redo2, ScanLine, Search, Settings, ShieldCheck,
   SquareDashed, TextCursor, Trash2, Undo2, X,
 } from 'lucide-react';
 import Page from './Page.jsx';
+import PasteText from './PasteText.jsx';
+import { accepted, checkSize, InputError } from './input.js';
 import RedactionSettings from './RedactionSettings.jsx';
 import LabelPicker from './LabelPicker.jsx';
 import { shortcutLabel } from './shortcuts.js';
@@ -31,7 +33,9 @@ function IconButton({ icon: Icon, title, ...props }) {
   return <button type="button" className="icon" title={title} aria-label={title} {...props}><Icon /></button>;
 }
 export function PdfViewer({ detector }) {
-  const session = useRef(null), file = useRef(), canvas = useRef(), scroller = useRef();
+  const session = useRef(null), opening = useRef(null);
+  const file = useRef(), canvas = useRef(), scroller = useRef();
+  const [source, setSource] = useState(null), [paste, setPaste] = useState(null);
   const [page, setPage] = useState(null), [count, setCount] = useState(0);
   const [demo, setDemo] = useState(false), [zoom, setZoom] = useState(100);
   const [mode, setMode] = useState('box'), [label, setLabel] = useState(defaultLabel);
@@ -52,35 +56,53 @@ export function PdfViewer({ detector }) {
 
   useEffect(() => {
     openFile(null);
-    return () => session.current?.close();
+    return () => {
+      session.current?.close();
+      opening.current?.close();
+      opening.current = null;
+    };
   }, []);
   useEffect(() => () => page?.bitmap.close(), [page]);
 
   function close() {
     session.current?.close();
     session.current = null;
-    setPage(null); setCount(0); setMarks([]); setPast([]); setFuture([]);
+    setPage(null); setSource(null); setCount(0); setMarks([]); setPast([]); setFuture([]);
     setReviews([]); select(null); setMessage(''); setQuery(''); setBusy('');
     setMode('box'); setZoom(100); setLabel(defaultLabel); setDemo(false);
   }
   async function openFile(input) {
-    if (busy || settings) return;
-    if (page && !demo && !confirm('Huidige PDF sluiten? Alle tijdelijke markeringen verdwijnen.')) return;
-    close();
-    const next = createSession();
-    session.current = next;
-    setBusy('PDF openen…');
+    if (busy || settings || opening.current) return;
+    if (page && !demo && !confirm('Huidig document vervangen? De tijdelijke markeringen verdwijnen zodra het nieuwe document opent.')) return;
+    setPaste(null);
+    setBusy('Document openen…');
+    let next, timer;
     try {
+      if (input) checkSize(input.size);
+      next = createSession();
+      opening.current = next;
+      timer = setTimeout(() => next.close(new InputError('timeout')), 30000);
       const bytes = input ? new Uint8Array(await input.arrayBuffer()) : await example();
-      const total = await next.run('open', bytes);
+      const extension = input ? input.name.match(/\.([a-z0-9]{1,10})$/i)?.[1] ?? '' : 'pdf';
+      const info = await next.run('open', { bytes, extension });
       const first = await renderPage(next, 0);
-      if (next !== session.current) return;
-      setDemo(!input); setMarks(input ? [] : sampleMarks(first));
-      setPage(first); setCount(total); setReviews(Array(total).fill(null)); setBusy('');
-    } catch {
-      if (next !== session.current) return;
+      if (next !== opening.current) { first.bitmap.close(); return; }
+      // Only replace the user's work once a complete first page is available.
       close();
-      setMessage('Openen mislukt. Kies een leesbare PDF zonder wachtwoord.');
+      session.current = next;
+      setSource(info);
+      if (first.source && first.glyphs.length) setMode('text');
+      setDemo(!input); setMarks(input ? [] : sampleMarks(first));
+      setPage(first); setCount(info.count); setReviews(Array(info.count).fill(null));
+      scroller.current?.scrollTo(0, 0);
+    } catch (error) {
+      next?.close();
+      if (next && next !== opening.current) return;
+      setMessage('Openen mislukt. ' + (error instanceof InputError ? error.message : 'Controleer het bestand.') +
+        (page ? ' Het huidige document blijft open.' : ''));
+    } finally {
+      clearTimeout(timer);
+      if (opening.current === next || !next) { opening.current = null; setBusy(''); }
     }
   }
   async function go(index) {
@@ -154,8 +176,9 @@ export function PdfViewer({ detector }) {
     try {
       const hits = await session.current.run('search', query);
       const added = merge(hits.map(hit => ({ ...hit, label: activeLabel, source: 'Zoeken' })));
-      setMessage(hits.length ? hits.length + ' gevonden, ' + added +
-        ' toegevoegd. Controleer ook scans.' : 'Geen treffers in de tekstlaag. Controleer ook afbeeldingen.');
+      setMessage(hits.length ? 'Gevonden ' + hits.length + ' · toegevoegd ' + added +
+        (page.source ? '' : '. Controleer ook scans.') :
+        page.source ? 'Geen treffers in de tekst.' : 'Geen treffers in de tekstlaag. Controleer ook afbeeldingen.');
       setQuery('');
     } catch { setMessage('Zoeken mislukt of meer dan 2.000 treffers. Probeer een langere zoekterm.'); }
     finally { setBusy(''); }
@@ -197,7 +220,7 @@ export function PdfViewer({ detector }) {
 
   useEffect(() => {
     function key(e) {
-      if (busy || settings || preview || !page || e.defaultPrevented || e.isComposing ||
+      if (busy || settings || paste !== null || preview || !page || e.defaultPrevented || e.isComposing ||
           e.target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -220,22 +243,38 @@ export function PdfViewer({ detector }) {
     return () => window.removeEventListener('keydown', key);
   });
 
+  useEffect(() => {
+    function onPaste(e) {
+      if (busy || settings || paste !== null || e.defaultPrevented || e.target.isContentEditable ||
+          /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+      const value = e.clipboardData?.getData('text/plain');
+      if (value) { e.preventDefault(); setPaste(value); }
+    }
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  });
+
   function focus(m) {
     select(m.id);
     scroller.current.querySelector('[data-mark="' + m.id + '"]')?.scrollIntoView({ block: 'center', inline: 'nearest' });
   }
   const nextOpen = reviews.findIndex(r => !r);
+  const formats = 'PDF, XML, TXT, CSV, JSON, HL7, HTML en Markdown';
   return <main className="viewer" onDragOver={e => e.preventDefault()} onDrop={e => {
+    if (e.target.tagName === 'TEXTAREA') return;
     e.preventDefault();
+    if (busy || settings || paste !== null) return;
     if (e.dataTransfer.files.length === 1) openFile(e.dataTransfer.files[0]);
+    else if (!e.dataTransfer.files.length && e.dataTransfer.getData('text/plain')) setPaste(e.dataTransfer.getData('text/plain'));
+    else setMessage('Sleep één bestand tegelijk naar de viewer.');
   }}>
     <div className="workspace" inert={busy ? '' : undefined}>
-      <input hidden ref={file} type="file" accept=".pdf,application/pdf" onChange={e => {
+      <input hidden ref={file} type="file" accept={accepted} onChange={e => {
         const input = e.target.files[0]; e.target.value = ''; if (input) openFile(input);
       }} />
       <header>
         <span className="brand"><b>m<span>·</span></b> MedDeID</span>
-        <span className="product">PDF-viewer</span>
+        <span className="product">Documentviewer</span>
         <span className="spacer" />
         <small className="local"><LockKeyhole /> Tijdelijke sessie</small>
         <button className={'settings-button' + (enabled.size < labels.length ? ' limited' : '')}
@@ -243,18 +282,21 @@ export function PdfViewer({ detector }) {
           aria-haspopup="dialog" onClick={() => setSettings(true)}>
           <Settings /> <span>Afschermen</span> {enabled.size}/{labels.length}
         </button>
-        <button onClick={() => file.current.click()}><FolderOpen /> PDF openen</button>
+        <button aria-label="Tekst plakken" title="Tekst plakken" onClick={() => setPaste('')}>
+          <ClipboardPaste /><span className="paste-label">Tekst plakken</span>
+        </button>
+        <button title={formats} onClick={() => file.current.click()}><FolderOpen /> Openen</button>
         {page && <button className="primary" onClick={save} disabled={!masked || checked !== count}
           title="Controleer alle pagina’s en scherm minstens één markering af"><Download /> Download PDF</button>}
       </header>
       {!page ? <div className="empty">
-        <FilePlus2 /><h1>Open een PDF voor controle</h1>
-        <p>Sleep hier één PDF naartoe. Het bestand blijft in je browser.</p>
-        <button className="primary" onClick={() => file.current.click()}>PDF kiezen</button>
+        <FilePlus2 /><h1>Open een document voor controle</h1>
+        <p>Sleep een bestand naar dit venster of plak tekst.<br />{formats}</p>
+        <button className="primary" onClick={() => file.current.click()}>Bestand kiezen</button>
         <button onClick={() => openFile(null)}>Voorbeeld bekijken</button>
         {message && <p role="alert">{message}</p>}
       </div> : <div className="layout">
-        <section className="reader" aria-label="PDF">
+        <section className="reader" aria-label="Document">
           <div className="tools">
             <div className="group">
               <IconButton title="Vorige pagina" icon={ChevronLeft} disabled={!current} onClick={() => go(current-1)} />
@@ -288,9 +330,10 @@ export function PdfViewer({ detector }) {
         </section>
         <aside>
           <div className="summary">
-            <div className="row"><FileText /><strong>{demo ? 'Fictief voorbeeld' : 'Geopende PDF'}</strong>
+            <div className="row"><FileText /><strong>{demo ? 'Fictief voorbeeld' : source.format === 'PDF' ? 'Geopende PDF' : source.format}</strong>
+              {source.encoding && <small>{source.encoding}</small>}
               <span className="spacer" />
-              <IconButton title="PDF sluiten" icon={X} onClick={() => {
+              <IconButton title="Document sluiten" icon={X} onClick={() => {
                 if (demo || confirm('Sluiten en alle tijdelijke markeringen wissen?')) close();
               }} />
             </div>
@@ -298,7 +341,11 @@ export function PdfViewer({ detector }) {
             <small>{checked} van {count} pagina’s gecontroleerd</small>
           </div>
           <div className="panel">
-            {!text && <p className="warning">Geen tekstlaag gevonden. Controleer deze pagina visueel en teken vakken op de scan.</p>}
+            {page.source && ['XML', 'HTML'].includes(source.format) && <p className="source-note">
+              Bronweergave. Controleer ook attributen en opmerkingen. Verwijzingen en bijlagen blijven gesloten.
+            </p>}
+            {source.encoding === 'WINDOWS-1252' && <p className="warning">Controleer of accenten en speciale tekens juist zijn gelezen.</p>}
+            {!text && <p className="warning">Geen selecteerbare tekst. Controleer deze pagina visueel en gebruik zo nodig vakken.</p>}
             {preview && skipped.length > 0 && <p className="warning">
               Overgeslagen op deze pagina · {[...new Set(skipped.map(m => names[m.label]))].join(', ')}.
               Controleer of dit zichtbaar mag blijven.
@@ -316,7 +363,7 @@ export function PdfViewer({ detector }) {
                 selection={selectedIndex+1} clear={() => select(null)} />
               {!enabled.has(activeLabel) && <small className="excluded-type">Dit type wordt niet afgeschermd.</small>}
               <form onSubmit={find}>
-                <Search /><input aria-label="Zoekterm" type="text" autoComplete="off" spellCheck={false} value={query}
+                <Search /><input aria-label="Zoekterm" type="text" autoComplete="off" spellCheck={false} maxLength={512} value={query}
                   onChange={e => setQuery(e.target.value)} placeholder="Zoek op alle pagina’s" />
                 <button disabled={!query.trim()} title="Alle treffers markeren">Markeer alle</button>
               </form>
@@ -347,6 +394,7 @@ export function PdfViewer({ detector }) {
       </div>}
     </div>
     {settings && <RedactionSettings enabled={enabled} marks={marks} apply={applyTypes} close={() => setSettings(false)} />}
+    {paste !== null && <PasteText initial={paste} close={() => setPaste(null)} open={openFile} />}
     {busy && <div className="busy" role="status">{busy}</div>}
   </main>;
 }

@@ -155,11 +155,51 @@ try {
   await page.locator('[aria-label="Pagina 2"]').waitFor();
   assert.equal(await page.locator('.item').count(), 1);
   page.once('dialog', d => d.accept());
-  await click('PDF sluiten');
-  await page.getByText('Open een PDF voor controle').waitFor();
+  await click('Document sluiten');
+  await page.getByText('Open een document voor controle').waitFor();
   assert.equal(await page.locator('canvas').count(), 0);
   await input.setInputFiles({ name: 'broken.pdf', mimeType:'application/pdf', buffer: Buffer.from('not a pdf') });
   await page.getByText(/Openen mislukt/).waitFor();
+  const xml = '<?xml version="1.0"?><!DOCTYPE a SYSTEM "https://external.invalid/data">' +
+    '<a id="Zoë"><!--Zoë--><img src="https://external.invalid/pixel"/><name>Zoë</name></a>';
+  await input.setInputFiles({ name: 'example.xml', mimeType:'application/octet-stream',
+    buffer: Buffer.from('\ufeff'+xml, 'utf16le') });
+  await page.getByText('UTF-16LE').waitFor();
+  await page.locator('.surface.text').waitFor();
+  await page.getByLabel('Zoekterm').fill('zoë');
+  await click('Markeer alle');
+  await page.locator('.item').nth(2).waitFor();
+  assert.equal(await page.locator('.mask').count(), 3);
+  assert.equal(await page.locator('img').count(), 0);
+  await click('Resultaat');
+  await click('Pagina 1 gecontroleerd');
+  const pendingXml = page.waitForEvent('download');
+  await click('Download PDF');
+  const xmlBytes = await readFile(await (await pendingXml).path());
+  assert.ok(!xmlBytes.includes('external.invalid'));
+  const reviewed = open(xmlBytes);
+  assert.equal(readPage(reviewed, 0).text, '');
+  reviewed.destroy();
+  page.once('dialog', d => d.accept());
+  await input.setInputFiles({ name:'broken.txt', mimeType:'text/plain', buffer:Buffer.from([1,0,2]) });
+  await page.getByText(/Het huidige document blijft open/).waitFor();
+  assert.ok(await button('Download PDF').isEnabled());
+  await click('Markeringen aanpassen');
+  assert.equal(await page.locator('.mask').count(), 3);
+  await click('Tekst plakken');
+  await page.getByLabel('Documenttekst').fill('Fictief voorbeeld\fTweede pagina met voorbeeld');
+  page.once('dialog', d => d.accept());
+  await click('Tekst openen');
+  await page.getByText('0 van 2 pagina’s gecontroleerd').waitFor();
+  await page.getByLabel('Zoekterm').fill('voorbeeld');
+  await click('Markeer alle');
+  await page.locator('.mask').waitFor();
+  await click('Volgende pagina');
+  await page.locator('[aria-label="Pagina 2"]').waitFor();
+  assert.equal(await page.locator('.mask').count(), 1);
+  page.once('dialog', d => d.accept());
+  await click('Document sluiten');
+  assert.equal(await page.locator('canvas, textarea').count(), 0);
   assert.deepEqual(errors, []);
   if (server) {
     assert.deepEqual(sent, []);
@@ -193,7 +233,7 @@ try {
     assert.equal(await page.locator('.mask.excluded').count(), 2);
     assert.equal(requests, 1);
   }
-  console.log('PDF viewer review, scans, edit invalidation, export and temporary state passed.');
+  console.log('PDF, inert XML, text paste, error recovery, scans, export and temporary state passed.');
 } finally {
   await browser.close();
   server?.httpServer.close();

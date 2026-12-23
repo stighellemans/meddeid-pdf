@@ -1,9 +1,12 @@
-// One isolated worker per open PDF. Serial calls prevent a stale page from
+import { InputError } from './input.js';
+
+// One isolated worker per open document. Serial calls prevent a stale page from
 // becoming the active document while a different request is still in flight.
 export function createSession() {
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   let pending, ready = false, failed = false;
   worker.onmessage = ({ data }) => {
+    if (failed) return;
     if (data.ready) {
       ready = true;
       pending?.send();
@@ -11,10 +14,10 @@ export function createSession() {
     }
     const { resolve, reject } = pending;
     pending = null;
-    if (data.error) reject(Error());
+    if (data.error) reject(new InputError(data.error));
     else resolve(data.result);
   };
-  worker.onerror = event => {
+  worker.onmessageerror = worker.onerror = event => {
     event.preventDefault();
     failed = true;
     pending?.reject(Error());
@@ -24,21 +27,23 @@ export function createSession() {
     run(action, arg) {
       if (pending || failed) throw Error('Worker unavailable');
       return new Promise((resolve, reject) => {
-        const send = () => worker.postMessage({ action, arg }, action === 'open' ? [arg.buffer] : []);
+        const send = () => worker.postMessage({ action, arg }, action === 'open' ? [arg.bytes.buffer] : []);
         pending = { resolve, reject, send };
         if (ready) send();
       });
     },
-    close() {
+    close(error = Error()) {
       failed = true;
       worker.terminate();
-      pending?.reject(Error());
+      pending?.reject(error);
+      pending = null;
     },
   };
 }
 
 export async function renderPage(session, index) {
   const page = await session.run('page', index);
+  if (page.bitmap) return { ...page, index };
   const bitmap = await createImageBitmap(new Blob([page.png], { type: 'image/png' }));
   return { ...page, png: undefined, bitmap, index };
 }

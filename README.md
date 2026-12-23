@@ -1,14 +1,39 @@
-# MedDeID PDF
+# MedDeID document viewer
 
-`@meddeid/pdf-viewer` is the shared Dutch-language PDF viewer for the
+`@meddeid/pdf-viewer` is the shared Dutch-language document viewer for the
 MedDeID suite. The standalone JavaScript page, the PDF entry in Annotate
 and the Blazor host in meddeid-dotnet use the same ES module, stylesheet,
 Web Worker and MuPDF WASM binary. No other suite checkout is needed to
 build or test this repository.
 
+## Inputs
+
+Use **Openen**, drop one file, or choose **Tekst plakken**. Pasting outside
+a form field also opens the text dialog. Opening a replacement preserves the
+current session until the first new page can be shown. No filename is displayed
+or sent to the detector. Clear the clipboard separately after pasting.
+
+- PDF uses its original pages. Text, XML, HTML, JSON/JSONL, CSV/TSV, Markdown
+  and HL7 messages use a fixed A4 source view. XML markup, attributes, comments
+  and literal escapes are visible. Documents never supply executable HTML,
+  styles or network resources. There is no schema validation or entity expansion.
+- Source text supports UTF-8, UTF-16 (BOM or recognizable Latin byte pattern)
+  and Windows-1252, including Latin-1 XML declarations. Verify legacy characters.
+  Text is drawn left to right, one grapheme per cell or pair of cells. Check
+  glyphs visually, particularly for complex scripts or unavailable fonts.
+  Control marks such as HL7 framing appear as dots. Search spans soft wrapping
+  and page boundaries. Visual indentation does not alter detection offsets.
+- Limits are 64 MiB per file, 600,000 UTF-16 units of source text and 500 pages.
+  The viewer rejects over-limit input instead of truncating it. It requires a
+  browser with OffscreenCanvas and Intl.Segmenter. Opening times out after 30 s.
+
+All input types produce a reviewed raster PDF. Export does not write a modified
+source file, XML or JSON resource. The optional detector receives the original
+current page text, including markup, values in attributes and comments.
+
 ## How it works
 
-The PDF engine runs in a disposable browser worker. Each source page is
+The PDF engine runs in a disposable browser worker. Each PDF page is
 rendered with MuPDF at up to 180 dpi, capped at 4096 pixels per side. Character
 positions and the UTF-16 detection string come from the same structured text
 walk. The viewer stores coordinates in those raster pixels, so zoom never
@@ -27,7 +52,7 @@ clinical use.
 
 Use Node 22 or later. Run `npm ci` and `npm run dev`, then open the local
 address printed by Vite. The standalone screen starts with two synthetic pages,
-including a simulated scan. Open or drop a PDF to replace the example. There
+including a simulated scan. Open or drop a file to replace the example. There
 is no upload, session recovery, OCR or automatic detection by default.
 Closing the file or reloading discards the session. Use an approved download
 location and a browser without data-collecting extensions for sensitive work.
