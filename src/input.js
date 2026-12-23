@@ -3,7 +3,7 @@ export const textFormats = {
   txt: 'Tekst', text: 'Tekst', log: 'Log', md: 'Markdown', csv: 'CSV', tsv: 'TSV',
   xml: 'XML', cda: 'XML', kmehr: 'XML', xhtml: 'HTML', html: 'HTML', htm: 'HTML',
   json: 'JSON', ndjson: 'JSONL', jsonl: 'JSONL', hl7: 'HL7', oru: 'HL7', adt: 'HL7',
-  fhir: 'FHIR',
+  fhir: 'Tekst', er7: 'HL7', mllp: 'HL7', hl7v2: 'HL7',
 };
 export const binaryFormats = { pdf: 'PDF' };
 export const accepted = [...Object.keys(binaryFormats), ...Object.keys(textFormats)].map(ext => '.' + ext).join(',');
@@ -83,8 +83,8 @@ export function identifyInput(bytes, extension = '') {
   let format = known ? textFormats[ext] : 'Tekst';
   if (/^<(?:!doctype\s+html|html\b)/i.test(start)) format = 'HTML';
   else if (/^<(?:\?xml\b|!|[\p{L}_])/u.test(start) && format !== 'HTML') format = 'XML';
-  else if (/^MSH[|^]/.test(start)) format = 'HL7';
-  else if (/^[\[{]/.test(start) && ['Tekst','FHIR'].includes(format)) format = 'JSON';
+  else if (/^(MSH|BHS|FHS)[^a-z0-9\s]/i.test(start)) format = 'HL7';
+  else if (/^[\[{]/.test(start) && !['JSONL','CSV','TSV'].includes(format)) format = 'JSON';
   else if (!known && ext && !['dat','bin'].includes(ext)) throw new InputError('binary');
   return { format, text, encoding };
 }

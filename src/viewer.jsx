@@ -105,13 +105,18 @@ export function PdfViewer({ detector }) {
       if (opening.current === next || !next) { opening.current = null; setBusy(''); }
     }
   }
-  async function go(index) {
+  function scrollToSection(y) {
+    const paper = scroller.current?.querySelector('.paper');
+    if (paper) scroller.current.scrollTo(0, Math.max(0, paper.offsetHeight * y - 45));
+  }
+  async function go(index, y = 0) {
+    if (!busy && index === current) scrollToSection(y);
     if (busy || index === current) return;
     setBusy('Pagina laden…'); setMessage('');
     try {
       const next = await renderPage(session.current, index);
       setPage(next); select(null); setMode(mode === 'text' && next.glyphs.length ? 'text' : 'box');
-      scroller.current.scrollTo(0, 0);
+      scrollToSection(y);
     } catch { setMessage('Pagina kon niet geladen worden. Export blijft geblokkeerd.'); }
     finally { setBusy(''); }
   }
@@ -259,7 +264,7 @@ export function PdfViewer({ detector }) {
     scroller.current.querySelector('[data-mark="' + m.id + '"]')?.scrollIntoView({ block: 'center', inline: 'nearest' });
   }
   const nextOpen = reviews.findIndex(r => !r);
-  const formats = 'PDF, XML, TXT, CSV, JSON, HL7, HTML en Markdown';
+  const formats = 'PDF, XML, TXT, KMEHR, CDA, FHIR, HL7, JSON, CSV, HTML en Markdown';
   return <main className="viewer" onDragOver={e => e.preventDefault()} onDrop={e => {
     if (e.target.tagName === 'TEXTAREA') return;
     e.preventDefault();
@@ -330,7 +335,9 @@ export function PdfViewer({ detector }) {
         </section>
         <aside>
           <div className="summary">
-            <div className="row"><FileText /><strong>{demo ? 'Fictief voorbeeld' : source.format === 'PDF' ? 'Geopende PDF' : source.format}</strong>
+            <div className="row"><FileText /><strong>{demo ? 'Fictief voorbeeld' :
+              source.format === 'PDF' ? 'Geopende PDF' :
+              source.profile ? source.profile + (source.format === 'HL7' ? '' : ' · ' + source.format) : source.format}</strong>
               {source.encoding && <small>{source.encoding}</small>}
               <span className="spacer" />
               <IconButton title="Document sluiten" icon={X} onClick={() => {
@@ -339,8 +346,22 @@ export function PdfViewer({ detector }) {
             </div>
             <div className="progress"><span style={{ width: checked/count*100 + '%' }} /></div>
             <small>{checked} van {count} pagina’s gecontroleerd</small>
+            {!!source.outline?.length && <select className="outline" aria-label="Naar onderdeel" value=""
+              onChange={e => {
+                const item = source.outline[e.target.value];
+                if (item) go(item.page, item.y);
+              }}>
+              <option value="" disabled>Naar onderdeel ({source.outline.length}{source.outline.length === 500 ? '+' : ''})</option>
+              {source.outline.map((item, i) => <option key={i} value={i}>
+                {i+1}. {item.title} · p. {item.page+1}
+              </option>)}
+            </select>}
           </div>
           <div className="panel">
+            {source.embedded && <p className="warning">
+              Mogelijk ingesloten bestand. Gecodeerde inhoud kan persoonsgegevens bevatten.
+              Scherm de volledige code af en controleer bijlagen afzonderlijk.
+            </p>}
             {page.source && ['XML', 'HTML'].includes(source.format) && <p className="source-note">
               Bronweergave. Controleer ook attributen en opmerkingen. Verwijzingen en bijlagen blijven gesloten.
             </p>}

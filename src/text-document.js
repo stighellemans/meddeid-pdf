@@ -1,5 +1,6 @@
 import { InputError, maxPages } from './input.js';
 import { spans, spanRects } from './geometry.js';
+import { medicalInfo } from './medical.js';
 
 // Fixed A4 raster. Page breaks, masks and detection all refer to the same
 // UTF-16 ranges. Soft wrapping and indentation never modify the source.
@@ -16,6 +17,8 @@ export function paginate(text, format) {
   const pages = [];
   let lines = [], start = 0, col = 0, indent = 0, depth = 0;
   let tag = false, quote = '', opening = false;
+  const json = format === 'JSON' || format === 'JSONL';
+  let escape = false;
   function flush(end) {
     if (!lines.length) return;
     if (pages.length >= maxPages) throw new InputError('pages');
@@ -23,7 +26,7 @@ export function paginate(text, format) {
     lines = [];
   }
   function line(end, newPage = false) {
-    lines.push({ start, end, indent, tag, quote });
+    lines.push({ start, end, indent, tag, quote, escape });
     if (newPage || lines.length === rows) flush(end);
     start = end;
     col = indent = 0;
@@ -35,6 +38,14 @@ export function paginate(text, format) {
       continue;
     }
     const xml = markup(format);
+    if (json && !quote) {
+      const closing = c === '}' || c === ']';
+      if (closing) depth = Math.max(0, depth - 1);
+      if (index > start && (/[{[,]/.test(text[index-1]) || (closing && !/\s/.test(text[index-1])))) {
+        line(index);
+        col = indent = Math.min(16, 2 * depth);
+      }
+    }
     if (xml && !quote && c === '<') {
       const closing = text[index + 1] === '/';
       if (closing) depth = Math.max(0, depth - 1);
@@ -46,7 +57,12 @@ export function paginate(text, format) {
     if (col + cells(c, col) > columns) line(index);
     // Lexical hints for colour and indentation only. Never parse markup,
     // dereference URLs, expand entities, or remove tags or comments.
-    if (xml) {
+    if (json) {
+      if (escape) escape = false;
+      else if (quote && c === '\\') escape = true;
+      else if (c === '"') quote = quote ? '' : c;
+      else if (!quote && (c === '{' || c === '[')) depth++;
+    } else if (xml) {
       if (quote) {
         if (quote === c) quote = '';
       } else if (c === '<') {
@@ -76,7 +92,7 @@ function read(text, layout, format, render) {
   }
   const glyphs = [];
   for (const [line, row] of layout.lines.entries()) {
-    let { indent: col, tag, quote } = row;
+    let { indent: col, tag, quote, escape } = row;
     const y = top + line * lineHeight;
     for (const { segment: c, index } of segments.segment(text.slice(row.start, row.end))) {
       if (isBreak(c)) continue;
@@ -89,7 +105,9 @@ function read(text, layout, format, render) {
       if (!ctx) continue;
       if (markup(format) && c === '<' && !quote) tag = true;
       const control = special.test(c) || c === '\v' || c === '\x1c';
-      ctx.fillStyle = control ? '#a64c11' : quote ? '#884510' : tag ? '#006963' : '#172f40';
+      const accent = tag || (format === 'HL7' && (index < 3 || /[|^~&]/.test(c))) ||
+        (format.startsWith('JSON') && !quote && /[{}\[\],:]/.test(c));
+      ctx.fillStyle = control ? '#a64c11' : quote && tag ? '#884510' : accent ? '#006963' : '#172f40';
       // Constrain the actual ink, including fallback fonts and combining marks,
       // to the very same rectangles used for review and export.
       ctx.save();
@@ -98,7 +116,11 @@ function read(text, layout, format, render) {
       ctx.clip();
       ctx.fillText(control ? '·' : c, x, y + 31, size);
       ctx.restore();
-      if (quote) {
+      if (format.startsWith('JSON')) {
+        if (escape) escape = false;
+        else if (quote && c === '\\') escape = true;
+        else if (c === '"') quote = quote ? '' : c;
+      } else if (quote) {
         if (c === quote) quote = '';
       } else if (tag && (c === '"' || c === "'")) quote = c;
       else if (c === '>') tag = false;
@@ -114,7 +136,15 @@ function read(text, layout, format, render) {
 
 export function textDocument(text, format) {
   const pages = paginate(text, format);
+  const { profile, embedded, items } = medicalInfo(text, format);
+  let pageIndex = 0;
+  const outline = items.map(({ title, offset }) => {
+    while (offset >= pages[pageIndex].end) pageIndex++;
+    const row = pages[pageIndex].lines.findIndex(l => l.end > offset);
+    return { title, page: pageIndex, y: (top + row * lineHeight) / height };
+  });
   return {
+    details: { profile, embedded, outline },
     countPages: () => pages.length,
     page: index => read(text, pages[index], format, true),
     search(query) {

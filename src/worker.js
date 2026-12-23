@@ -20,7 +20,7 @@ const actions = {
     }
     const count = doc.countPages();
     if (count > maxPages) throw new InputError('pages');
-    return { count, format, encoding };
+    return { count, format, encoding, ...doc.details };
   },
   page: index => doc.page(index),
   search: query => doc.search(query),

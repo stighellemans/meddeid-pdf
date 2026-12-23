@@ -80,6 +80,7 @@ body { margin: 0 }
 .summary, .panel, .viewer footer { padding: 18px 22px }
 .summary { border-bottom: 1px solid var(--line); padding-block: 12px 15px }
 .summary .row > svg { color: var(--accent) }
+.viewer .outline { margin-top: 11px; width: 100%; font-size: 13px; padding: 7px 10px }
 .progress { height: 5px; background: #e9eff1; border-radius: 4px; margin: 9px 0 6px; overflow: hidden }
 .progress span { display: block; background: #0c8b79; height: 100% }
 .panel { flex: 1; overflow: auto; padding-top: 21px }

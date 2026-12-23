@@ -31,6 +31,25 @@ All input types produce a reviewed raster PDF. Export does not write a modified
 source file, XML or JSON resource. The optional detector receives the original
 current page text, including markup, values in attributes and comments.
 
+### Medical messages
+
+Recognition uses content hints from [KMEHR](https://www.ehealth.fgov.be/standards/kmehr/en/page/specifications),
+[CDA](https://hl7.org/cda/stds/core/StructureDefinition-ClinicalDocument.html),
+[HL7 v2](https://hl7.eu/HL7v2x/v251/std251/ch02.html) and FHIR
+([XML](https://hl7.org/fhir/R4/xml.html), [JSON](https://hl7.org/fhir/R4/json.html)).
+The viewer shows the source even when a message cannot be classified.
+Compact markup and JSON receive visual line breaks. Choose **Naar onderdeel**
+to jump to one of the first 500 recognized sections. Navigation labels come
+from a fixed vocabulary. The outline may miss sections or match examples in
+comments. It never limits the content rendered, reviewed or exported.
+
+Check all values, including IDs, attributes, URLs, encoded escapes and embedded
+data. A warning flags some likely embedded content. Base64 can itself reveal
+the original data. Cover the entire encoded value and inspect the underlying
+attachment separately. The viewer does not decode attachments or fetch links.
+Only use optional detection if the destination may receive the whole page,
+including any encoded data.
+
 ## How it works
 
 The PDF engine runs in a disposable browser worker. Each PDF page is

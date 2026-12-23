@@ -200,6 +200,18 @@ try {
   page.once('dialog', d => d.accept());
   await click('Document sluiten');
   assert.equal(await page.locator('canvas, textarea').count(), 0);
+  const fhir = { resourceType:'Bundle', entry:Array.from({ length: 10 }, (_, i) =>
+    ({resource:{ resourceType:'Patient', id:'TEST-'+i }})) };
+  await input.setInputFiles({ name:'bundle.json', mimeType:'application/fhir+json', buffer:Buffer.from(JSON.stringify(fhir)) });
+  await page.getByText('FHIR · JSON').waitFor();
+  const nav = page.getByLabel('Naar onderdeel');
+  assert.equal(await nav.locator('option').count(), 12);
+  await nav.selectOption('10');
+  await page.locator('[aria-label="Pagina 2"]').waitFor();
+  await page.getByLabel('Zoekterm').fill('TEST-9');
+  await click('Markeer alle');
+  await page.locator('.mask').waitFor();
+  assert.ok(await button('Download PDF').isDisabled());
   assert.deepEqual(errors, []);
   if (server) {
     assert.deepEqual(sent, []);
