@@ -1,7 +1,7 @@
 {
   "name": "@meddeid/pdf-viewer",
-  "version": "0.1.0-preview.1",
-  "description": "Local PDF inspection, annotation and reviewed raster export for MedDeID",
+  "version": "0.1.0-preview.2",
+  "description": "Local review of PDF, scans, medical messages and text with annotated PDF export",
   "license": "AGPL-3.0-only",
   "author": "Stig Hellemans",
   "type": "module",
