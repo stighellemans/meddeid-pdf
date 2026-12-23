@@ -5,7 +5,8 @@ permissions:
 
 jobs:
   viewer:
-    runs-on: ubuntu-latest
+    # Playwright 1.59.1 has no Chromium dependencies for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
